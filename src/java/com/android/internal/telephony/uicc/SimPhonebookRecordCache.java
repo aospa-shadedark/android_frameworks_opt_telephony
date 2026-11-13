@@ -124,6 +124,9 @@ public class SimPhonebookRecordCache extends Handler {
 
     public void dispose() {
         reset();
+        // Release the pending callers as no response will arrive after unregistering.
+        sendResponsesToWaitersWithError();
+        sendErrorResponsesToUpdateRequests("SIM phonebook cache is disposed");
         mCi.unregisterForSimPhonebookChanged(this);
         mCi.unregisterForIccRefresh(this);
         mCi.unregisterForSimPhonebookRecordsReceived(this);
@@ -436,6 +439,10 @@ public class SimPhonebookRecordCache extends Handler {
         if (newCapacity == null || !newCapacity.isSimValid()) {
             logd("ADN capacity is null or invalid");
             reset();
+            // Respond to all pending requests with error, otherwise the callers blocked
+            // in IccPhoneBookInterfaceManager#waitForResult would never be released.
+            sendResponsesToWaitersWithError();
+            sendErrorResponsesToUpdateRequests("SIM phonebook capacity is null or invalid");
             return;
         }
         AdnCapacity oldCapacity = mAdnCapacity.get();
@@ -543,6 +550,15 @@ public class SimPhonebookRecordCache extends Handler {
     private void tryFireUpdatePendingList() {
         if (!mUpdateRequests.isEmpty()) {
             updateSimPhonebook(mUpdateRequests.get(0));
+        }
+    }
+
+    private void sendErrorResponsesToUpdateRequests(String errString) {
+        synchronized (mUpdateRequests) {
+            for (UpdateRequest request : mUpdateRequests) {
+                request.responseResult(new RuntimeException(errString));
+            }
+            mUpdateRequests.clear();
         }
     }
 
